@@ -28,6 +28,12 @@ class ParentStoreManager:
             parent_id if parent_id.lower().endswith(".json") else f"{parent_id}.json"
         )
         return json.loads(file_path.read_text(encoding="utf-8"))
+
+    def exists(self, parent_id: str) -> bool:
+        file_path = self.__store_path / (
+            parent_id if parent_id.lower().endswith(".json") else f"{parent_id}.json"
+        )
+        return file_path.exists()
     
     def load_content(self, parent_id: str) -> Dict:
         data = self.load(parent_id)
@@ -49,3 +55,7 @@ class ParentStoreManager:
     def clear_store(self) -> None:
         self.__store_path.mkdir(parents=True, exist_ok=True)
         clear_directory_contents(self.__store_path)
+
+    def file_count(self) -> int:
+        self.__store_path.mkdir(parents=True, exist_ok=True)
+        return sum(1 for _ in self.__store_path.glob("*.json"))

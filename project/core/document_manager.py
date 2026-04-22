@@ -1,5 +1,6 @@
 from pathlib import Path
 import shutil
+import time
 import config
 from utils import pdfs_to_markdowns, clear_directory_contents
 
@@ -61,6 +62,17 @@ class DocumentManager:
         if not self.markdown_dir.exists():
             return []
         return sorted([p.name.replace(".md", ".pdf") for p in self.markdown_dir.glob("*.md")])
+
+    def get_storage_status(self):
+        markdown_count = len(list(self.markdown_dir.glob("*.md"))) if self.markdown_dir.exists() else 0
+        kb_status = self.rag_system.get_kb_status()
+        return {
+            "collection_name": kb_status["collection_name"],
+            "markdown_files": markdown_count,
+            "parent_files": kb_status["parent_files"],
+            "vector_points": kb_status["vector_points"],
+            "collection_exists": kb_status["collection_exists"]
+        }
     
     def clear_all(self):
         self.markdown_dir.mkdir(parents=True, exist_ok=True)
@@ -68,4 +80,31 @@ class DocumentManager:
         
         self.rag_system.parent_store.clear_store()
         self.rag_system.vector_db.delete_collection(self.rag_system.collection_name)
-        self.rag_system.vector_db.create_collection(self.rag_system.collection_name)
+        self.rag_system.refresh_after_clear()
+
+        status = self._wait_for_consistent_clear()
+        if status["vector_points"] != 0:
+            # Final fallback: move to a brand-new collection and keep old locked one out of active path.
+            self.rag_system.rotate_to_fresh_collection()
+            status = self._wait_for_consistent_clear()
+
+        if status["markdown_files"] != 0:
+            raise RuntimeError("Clear failed: markdown_docs is not empty")
+        if status["parent_files"] != 0:
+            raise RuntimeError("Clear failed: parent_store is not empty")
+        if status["vector_points"] != 0:
+            raise RuntimeError("Clear failed: vector collection still has points")
+        return status
+
+    def _wait_for_consistent_clear(self, retries: int = 8, delay_seconds: float = 0.25):
+        status = self.get_storage_status()
+        for _ in range(retries):
+            if (
+                status["markdown_files"] == 0
+                and status["parent_files"] == 0
+                and status["vector_points"] == 0
+            ):
+                return status
+            time.sleep(delay_seconds)
+            status = self.get_storage_status()
+        return status

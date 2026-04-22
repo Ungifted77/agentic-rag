@@ -20,12 +20,38 @@ class ToolFactory:
             if not results:
                 return "NO_RELEVANT_CHUNKS"
 
-            return "\n\n".join([
+            valid_results = []
+            missing_parent_ids = []
+            for doc in results:
+                parent_id = doc.metadata.get("parent_id", "")
+                if not parent_id or not self.parent_store_manager.exists(parent_id):
+                    missing_parent_ids.append(parent_id or "<missing_parent_id>")
+                    continue
+                valid_results.append(doc)
+
+            if not valid_results and missing_parent_ids:
+                sample = ", ".join(sorted(set(missing_parent_ids))[:3])
+                return (
+                    "INDEX_STORE_INCONSISTENCY: "
+                    f"Found {len(missing_parent_ids)} child chunks referencing missing parent docs. "
+                    f"Example parent IDs: {sample}"
+                )
+
+            if not valid_results:
+                return "NO_RELEVANT_CHUNKS"
+
+            body = "\n\n".join([
                 f"Parent ID: {doc.metadata.get('parent_id', '')}\n"
                 f"File Name: {doc.metadata.get('source', '')}\n"
                 f"Content: {doc.page_content.strip()}"
-                for doc in results
-            ])            
+                for doc in valid_results
+            ])
+            if missing_parent_ids:
+                body += (
+                    "\n\n[Warning] INDEX_STORE_INCONSISTENCY: "
+                    f"Skipped {len(missing_parent_ids)} stale child chunks with missing parent docs."
+                )
+            return body
 
         except Exception as e:
             return f"RETRIEVAL_ERROR: {str(e)}"
@@ -59,6 +85,11 @@ class ToolFactory:
             parent_id: Parent chunk ID to retrieve
         """
         try:
+            if not self.parent_store_manager.exists(parent_id):
+                return (
+                    "INDEX_STORE_INCONSISTENCY: "
+                    f"Parent chunk file missing for parent_id={parent_id}"
+                )
             parent = self.parent_store_manager.load_content(parent_id)
             if not parent:
                 return "NO_PARENT_DOCUMENT"
@@ -69,6 +100,11 @@ class ToolFactory:
                 f"Content: {parent.get('content', '').strip()}"
             )          
 
+        except FileNotFoundError:
+            return (
+                "INDEX_STORE_INCONSISTENCY: "
+                f"Parent chunk file missing for parent_id={parent_id}"
+            )
         except Exception as e:
             return f"PARENT_RETRIEVAL_ERROR: {str(e)}"
     

@@ -1,5 +1,7 @@
 import uuid
-from langchain_ollama import ChatOllama
+# from langchain_ollama import ChatOllama
+from langchain_openai import ChatOpenAI
+import os
 import config
 from db.vector_db_manager import VectorDbManager
 from db.parent_store_manager import ParentStoreManager
@@ -19,14 +21,47 @@ class RAGSystem:
         self.agent_graph = None
         self.thread_id = str(uuid.uuid4())
         self.recursion_limit = config.GRAPH_RECURSION_LIMIT
+        self._llm = None
 
     def initialize(self):
         self.vector_db.create_collection(self.collection_name)
-        collection = self.vector_db.get_collection(self.collection_name)
+        self._rebuild_graph()
 
-        llm = ChatOllama(model=config.LLM_MODEL, temperature=config.LLM_TEMPERATURE)
+    def _create_llm(self):
+        # llm = ChatOllama(model=config.LLM_MODEL, temperature=config.LLM_TEMPERATURE)
+        return ChatOpenAI(
+            model=config.OPENAI_MODEL_NAME,
+            temperature=config.LLM_TEMPERATURE,
+            api_key=os.environ.get("KIMI_API_KEY"),
+            base_url=config.OPENAI_BASE_URL,
+            max_retries=config.LLM_MAX_RETRIES
+        )
+
+    def _rebuild_graph(self):
+        collection = self.vector_db.get_collection(self.collection_name)
+        self._llm = self._create_llm()
         tools = ToolFactory(collection).create_tools()
-        self.agent_graph = create_agent_graph(llm, tools)
+        self.agent_graph = create_agent_graph(self._llm, tools)
+
+    def refresh_after_clear(self):
+        self.vector_db.create_collection(self.collection_name)
+        self._rebuild_graph()
+        self.reset_thread()
+
+    def get_kb_status(self):
+        vector_status = self.vector_db.get_collection_status(self.collection_name)
+        return {
+            "collection_name": self.collection_name,
+            "collection_exists": vector_status["exists"],
+            "vector_points": vector_status["point_count"],
+            "parent_files": self.parent_store.file_count()
+        }
+
+    def rotate_to_fresh_collection(self):
+        self.collection_name = f"{config.CHILD_COLLECTION}_{uuid.uuid4().hex[:8]}"
+        self.vector_db.create_collection(self.collection_name)
+        self._rebuild_graph()
+        self.reset_thread()
 
     def get_config(self):
         cfg = {"configurable": {"thread_id": self.thread_id}, "recursion_limit": self.recursion_limit}

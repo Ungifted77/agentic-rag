@@ -6,3 +6,8 @@ docs/
 __pycache__/
 .vscode/
 .env
+
+# Exclude specific directories and files
+notebooks/
+项目详解与Kimi配置指南.md
+Agentic_RAG_面试题库与回答手册.md

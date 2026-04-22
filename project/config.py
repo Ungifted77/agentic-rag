@@ -16,6 +16,9 @@ DENSE_MODEL = "sentence-transformers/all-mpnet-base-v2"
 SPARSE_MODEL = "Qdrant/bm25"
 LLM_MODEL = "qwen3:4b-instruct-2507-q4_K_M"
 LLM_TEMPERATURE = 0
+OPENAI_MODEL_NAME = os.environ.get("OPENAI_MODEL_NAME", "moonshot-v1-128k")
+OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL", "https://api.moonshot.cn/v1")
+LLM_MAX_RETRIES = int(os.environ.get("LLM_MAX_RETRIES", "3"))
 
 # --- Agent Configuration ---
 MAX_TOOL_CALLS = 8
